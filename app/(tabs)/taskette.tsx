@@ -8,7 +8,11 @@ import { useTodos } from '@/context/_todo-context';
 type Message = { id: string; role: 'user' | 'model'; text: string; };
 
 export default function TasketteScreen() {
-  const { todos } = useTodos(); // <--- 2. Get the actual app data
+  const { 
+    todos, categories, addTodo, toggleTodo, updateTodo, 
+    moveToBin, restoreTodo, deleteForever, addCategory, 
+    deleteCategory, assignCategory 
+  } = useTodos();// <--- 2. Get the actual app data
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
@@ -24,12 +28,16 @@ export default function TasketteScreen() {
     setIsLoading(true);
 
     try {
-      // 1. Safe Data Extraction (Adding fallbacks just in case 'todos' isn't loaded yet)
-      const safeTodos = todos || [];
-      const activeTasks = safeTodos.filter(t => !t.completed && !t.isDeleted).map(t => t.text).join(', ');
-      const completedTasks = safeTodos.filter(t => t.completed && !t.isDeleted).map(t => t.text).join(', ');
-      const binTasks = safeTodos.filter(t => t.isDeleted).map(t => t.text).join(', ');
+     const safeTodos = todos || [];
+      const safeCategories = categories || [];
 
+      // 1. Fixed the filters!
+      const activeTasks = safeTodos.filter(t => !t.completed && !t.isDeleted).map(t => `[ID: ${t.id}] ${t.text}`).join(', ');
+      const completedTasks = safeTodos.filter(t => t.completed && !t.isDeleted).map(t => `[ID: ${t.id}] ${t.text}`).join(', ');
+      const binTasks = safeTodos.filter(t => t.isDeleted).map(t => `[ID: ${t.id}] ${t.text}`).join(', ');
+      
+      // 2. Renamed to categoryList and mapped the actual categories array!
+      const categoryList = safeCategories.map(c => `[ID: ${c.id}] ${c.name}`).join(', ');
       const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
       const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`, {
         method: 'POST',
@@ -43,6 +51,7 @@ export default function TasketteScreen() {
               - You ONLY assist with navigating the app, managing tasks, categories, and the bin.
               - If the user asks about ANYTHING else, politely refuse and say: "I'm sorry, I'm only here to help you manage your tasks and navigate this app!"
               - Keep responses very short and helpful.
+              - CRITICAL: NEVER ask the user for a task ID or category ID! The user does not know them. You must silently match the text they type to the IDs provided in the USER'S CURRENT DATA below.
 
               APP NAVIGATION INFO:
               - Tab 1: "To Do" (Current active tasks)
@@ -54,28 +63,174 @@ export default function TasketteScreen() {
               - Active Tasks: ${activeTasks || 'None'}
               - Completed Tasks: ${completedTasks || 'None'}
               - In the Bin: ${binTasks || 'None'}
+              - Categories: ${categoryList || 'None'}
             `}]
           },
-          contents: [{ role: "user", parts: [{ text: userText }] }]
+          contents: [{ role: "user", parts: [{ text: userText }] }],
+          
+          // ==========================================
+          // NEW ADDITION #1: The Complete Tool Box
+          // ==========================================
+          tools: [{
+            functionDeclarations: [
+              {
+                name: "addTodo",
+                description: "Adds a new task to the user's Todo list. Call this when the user explicitly asks to add, create, or remember a task.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { taskName: { type: "STRING", description: "The name or description of the task to add" } },
+                  required: ["taskName"]
+                }
+              },
+              {
+                name: "toggleTodo",
+                description: "Marks a task as completed or uncompleted. Call this when the user says they finished a task or need to uncheck it.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { id: { type: "STRING", description: "The exact ID of the task to toggle" } },
+                  required: ["id"]
+                }
+              },
+              {
+                name: "updateTodo",
+                description: "Edits or renames an existing task.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { 
+                    id: { type: "STRING", description: "The exact ID of the task to edit" },
+                    newText: { type: "STRING", description: "The new text/name for the task" }
+                  },
+                  required: ["id", "newText"]
+                }
+              },
+              {
+                name: "moveToBin",
+                description: "Moves a specific task to the recycle bin. Call this when the user asks to delete, remove, or trash a task.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { id: { type: "STRING", description: "The exact ID of the task to move to the bin" } },
+                  required: ["id"]
+                }
+              },
+              {
+                name: "restoreTodo",
+                description: "Recovers a task from the recycle bin back to the active list.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { id: { type: "STRING", description: "The exact ID of the task to restore" } },
+                  required: ["id"]
+                }
+              },
+              {
+                name: "deleteForever",
+                description: "Permanently deletes a task from the bin.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { id: { type: "STRING", description: "The exact ID of the task to permanently delete" } },
+                  required: ["id"]
+                }
+              },
+              {
+                name: "addCategory",
+                description: "Creates a new category for tasks.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { 
+                    name: { type: "STRING", description: "The name of the new category" },
+                    color: { type: "STRING", description: "A hex color code for the category (e.g., #ff0000)" }
+                  },
+                  required: ["name", "color"]
+                }
+              },
+              {
+                name: "deleteCategory",
+                description: "Deletes an existing category.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { id: { type: "STRING", description: "The exact ID of the category to delete" } },
+                  required: ["id"]
+                }
+              },
+              {
+                name: "assignCategory",
+                description: "Assigns a task to a specific category, or removes it from a category.",
+                parameters: {
+                  type: "OBJECT",
+                  properties: { 
+                    todoId: { type: "STRING", description: "The exact ID of the task" },
+                    categoryId: { type: "STRING", description: "The exact ID of the category, or empty string to remove category" }
+                  },
+                  required: ["todoId"]
+                }
+              }
+            ]
+          }],
+          // ==========================================
         })
       });
 
       const data = await response.json();
 
-      // 2. CATCH API ERRORS! If Google is mad, we want to know why.
       if (!response.ok) {
         console.error("GOOGLE API ERROR:", data);
         throw new Error(data.error?.message || "API Rejected the request");
       }
 
-      // 3. Extract the text
-      if (data.candidates?.[0]?.content?.parts?.[0]?.text) {
-        const tasketteText = data.candidates[0].content.parts[0].text;
+     // ==========================================
+      // NEW ADDITION #2: The Ultimate Fork in the Road
+      // ==========================================
+      const responsePart = data.candidates?.[0]?.content?.parts?.[0];
+
+      if (responsePart?.functionCall) {
+        const functionName = responsePart.functionCall.name;
+        const args = responsePart.functionCall.args;
+
+        if (functionName === "addTodo") {
+          addTodo(args.taskName); 
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Got it! I just added "${args.taskName}" to your To Do list. ` }]);
+        
+        } else if (functionName === "toggleTodo") {
+          toggleTodo(args.id);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Done! I've updated the status of that task. ` }]);
+        
+        } else if (functionName === "updateTodo") {
+          updateTodo(args.id, args.newText);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Renamed it! It's now "${args.newText}". ` }]);
+        
+        } else if (functionName === "moveToBin") {
+          moveToBin(args.id);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Done, I moved that task to the bin.` }]);
+        
+        } else if (functionName === "restoreTodo") {
+          restoreTodo(args.id);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `That task is back in your active list.` }]);
+        
+        } else if (functionName === "deleteForever") {
+          deleteForever(args.id);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `That task has been permanently deleted. Don't blame me if it was an accident, you made me do this.` }]);
+        
+        } else if (functionName === "addCategory") {
+          addCategory(args.name, args.color || "#cccccc");
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `I've created the "${args.name}" category for you! ` }]);
+        
+        } else if (functionName === "deleteCategory") {
+          deleteCategory(args.id);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Done, I removed that category for you.` }]);
+        
+        } else if (functionName === "assignCategory") {
+          assignCategory(args.todoId, args.categoryId || null);
+          setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: `Task organized Successfully! ` }]);
+        }
+
+      } else if (responsePart?.text) {
+        // 3B. Normal text conversation
+        const tasketteText = responsePart.text;
         setMessages(prev => [...prev, { id: Date.now().toString(), role: 'model', text: tasketteText }]);
       } else {
-        throw new Error("No text found in the response candidates.");
+        throw new Error("No text or function call found in the response candidates.");
       }
-      //err massage for gemini API error
+      // ==========================================
+
     } catch (error) {
       console.error("TASKETTE CRASHED:", error);
       setMessages(prev => [...prev, { 
