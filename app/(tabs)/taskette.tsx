@@ -69,7 +69,7 @@ export default function TasketteScreen() {
           contents: [{ role: "user", parts: [{ text: userText }] }],
           
           // ==========================================
-          // NEW ADDITION #1: The Complete Tool Box
+          // NEW ADDITION #1: tools
           // ==========================================
           tools: [{
             functionDeclarations: [
@@ -177,7 +177,7 @@ export default function TasketteScreen() {
       }
 
      // ==========================================
-      // NEW ADDITION #2: The Ultimate Fork in the Road
+      // NEW ADDITION #2: responses
       // ==========================================
       const responsePart = data.candidates?.[0]?.content?.parts?.[0];
 
@@ -236,7 +236,7 @@ export default function TasketteScreen() {
       setMessages(prev => [...prev, { 
         id: Date.now().toString(), 
         role: 'model', 
-        text: "Do you have Ibuprofen? I have a headache" 
+        text: "Do you have Ibuprofen? I have a headache :D" 
       }]);
     } finally {
       setIsLoading(false);
